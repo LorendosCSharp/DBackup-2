@@ -6,7 +6,9 @@ use crate::core::error::ConfigError;
 #[derive(Debug,Deserialize)]
 pub struct Settings{
     pub config_path:PathBuf,
-    pub archive_path:PathBuf,
+    pub temp_archive_path:PathBuf,
+    pub local_backups_path:PathBuf,
+    pub compression_magnitude:u32
 }
 
 impl Settings{

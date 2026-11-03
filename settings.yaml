@@ -1,2 +1,4 @@
-config_path: backups
-archive_path: /home/lorendos/Projects/DBackup3.0/archives
+config_path: backups_configs
+temp_archive_path: /home/lorendos/Projects/DBackup3.0/archives
+local_backups_path: local_backups
+compression_magnitude: 6

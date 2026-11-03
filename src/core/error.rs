@@ -12,6 +12,18 @@ pub enum ConfigError {
         #[source]
         source: io::Error,
     },
+    #[error("Failed to delete file '{path}': {source}")]
+    FileDelete {
+        path: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("Failed to create file '{path}': {source}")]
+    FileCreate {
+        path: String,
+        #[source]
+        source: io::Error,
+    },
 
     #[error("Failed to parse YAML in '{path}': {message}")]
     YamlParse {
@@ -24,4 +36,11 @@ pub enum ConfigError {
         path: String,
         message: String,
     },
+    #[error("Failed to send '{path}' to {to}: {message}")]
+    FileSend {
+        to:String,
+        path: String,
+        message: String,
+    },
 }
+

@@ -1,6 +1,6 @@
-use serde::de::value::Error;
 use serde::{Deserialize, Serialize};
-use crate::core::error::{self, ConfigError};
+use crate::core::destination::{ send_archieves};
+use crate::core::error::{ ConfigError};
 use crate::core::settings::Settings;
 use crate::core::target::generate_archive_target;
 use std::{path::PathBuf,fs};
@@ -9,10 +9,13 @@ use super::destination::{
 };
 use super::target::{
     Target, FileTarget,
-    PostgresTarget,TargetFunction
+    PostgresTarget
 };
+use rayon::prelude::*;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct BackupService {
     pub name: String,
     pub destinations: Vec<Destination>,
@@ -92,30 +95,58 @@ pub fn serialize_all(path: PathBuf,) -> Result<Vec<BackupService>, ConfigError> 
     Ok(data)
 }
 
-pub fn trigger_backups(settings:&Settings,backup_services:Vec<BackupService>)/*->Result<String,ConfigError>*/{
+pub fn trigger_backups(settings:&Settings,backup_services:Vec<BackupService>)->Result<(),ConfigError>{
 
     for backup_service in backup_services{
         let service:BackupService = backup_service;
         if !service.include{
             continue;
         }
-        let service_name:String=service.name;
-        for target in service.targets{
+        let service_name:String=service.name.clone();
+        
+        // for target in service.targets{
+        //     match generate_archive_target(settings, target){
+        //         Ok(path)=>{
+        //             let path_o=path.display().to_string();
+        //             println!("some good: {path_o}, {service_name}")
+        //         }
+        //         Err(error)=>{
+        //             eprintln!("{error:?}")
+        //         }
+        //     }
+        // }
+
+        //Spliting the proccess onto multiple CPUs is pretty easy. Same shit in python is just unpossible the right way
+        //Rust even says if I do some wrong multi core shenanigans, like the archive_paths was just a Vec, and rust has warned me to change it. 
+        let archive_paths=Arc::new(Mutex::new(Vec::new()));
+        service.targets.into_par_iter().for_each(|target|{
             match generate_archive_target(settings, target){
                 Ok(path)=>{
                     let path_o=path.display().to_string();
-                    println!("some good: {path_o}, {service_name}")
+                    println!("some good: {path_o}, {service_name}");
+                    archive_paths.lock().unwrap().push(path);
+                }
+                Err(error)=>{
+                    eprintln!("{error:?}")
+                }
+            }
+        });
+
+        let archive_paths:Vec<PathBuf> = Arc::try_unwrap(archive_paths).expect("Multiple references exist").into_inner().expect("Mutex poisoned");
+        for destination_ in service.destinations{
+            match send_archieves(destination_, settings, &archive_paths){
+                Ok(_)=>{
+
                 }
                 Err(error)=>{
                     eprintln!("{error:?}")
                 }
             }
         }
-        for destination in service.destinations{
-            
-        }
+        //fs::remove_dir_all(&settings.temp_archive_path).map_err(|source| ConfigError::FileDelete { path: settings.temp_archive_path.display().to_string(), source: source })?;
+        //fs::create_dir(&settings.temp_archive_path).map_err(|source| ConfigError::FileCreate { path: settings.temp_archive_path.display().to_string(), source: source })?;
 
     }
-    //Ok("".into())
+    Ok(())
 
 }
