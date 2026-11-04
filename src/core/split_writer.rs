@@ -1,43 +1,71 @@
+
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-
-// THis shit was create just by AI. I will rewrite it someday, maybe
-
-
-
-
 pub struct SplitWriter {
-    base_path: PathBuf,
+    output_path: PathBuf,
     part: u32,
     current_size: u64,
     file: File,
-    max_size:u64
+    max_size: u64,
 }
 
 impl SplitWriter {
-    pub fn new(base_path: impl AsRef<Path>) -> io::Result<Self> {
-        let base_path = base_path.as_ref().to_path_buf();
-        let file = File::create(part_path(&base_path, 1))?;
+    pub fn new(
+        _input_path: impl AsRef<Path>,
+        output_path: impl AsRef<Path>,
+        max_size: u64,
+    ) -> io::Result<Self> {
+        if max_size == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "part size must be greater than zero",
+            ));
+        }
+
+        let output_path = output_path.as_ref().to_path_buf();
+
+        // Ensure the output directory exists.
+        if let Some(parent) = output_path.parent() {
+            std::fs::create_dir_all(parent)?;
+            if let Some(file_name) = output_path.file_name() {
+                let part_prefix = format!("{}.part", file_name.to_string_lossy());
+                for entry in std::fs::read_dir(parent)? {
+                    let entry = entry?;
+                    let entry_name = entry.file_name();
+                    let entry_name = entry_name.to_string_lossy();
+                    if entry_name.strip_prefix(&part_prefix).is_some_and(|suffix| {
+                        !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+                    }) {
+                        std::fs::remove_file(entry.path())?;
+                    }
+                }
+            }
+        }
+
+        let file = File::create(part_path(&output_path, 1))?;
 
         Ok(Self {
-            base_path,
+            output_path,
             part: 1,
             current_size: 0,
             file,
-            max_size: 50 * 1024 * 1024 //50MB
+            max_size,
         })
     }
-    pub fn max_size(mut self,size:u64)-> Self{
-        self.max_size=size;
-        self
-    }
-    pub fn next_part(&mut self) -> io::Result<()> {
+
+    fn next_part(&mut self) -> io::Result<()> {
         self.file.flush()?;
+
         self.part += 1;
         self.current_size = 0;
-        self.file = File::create(part_path(&self.base_path, self.part))?;
+
+        self.file = File::create(part_path(
+            &self.output_path,
+            self.part,
+        ))?;
+
         Ok(())
     }
 }
@@ -53,7 +81,7 @@ impl Write for SplitWriter {
         let original_len = buf.len();
 
         while !buf.is_empty() {
-            if self.current_size == self.max_size {
+            if self.current_size >= self.max_size {
                 self.next_part()?;
             }
 
@@ -61,6 +89,7 @@ impl Write for SplitWriter {
             let len = buf.len().min(available);
 
             self.file.write_all(&buf[..len])?;
+
             self.current_size += len as u64;
             buf = buf.split_at(len).1;
         }
@@ -70,5 +99,46 @@ impl Write for SplitWriter {
 
     fn flush(&mut self) -> io::Result<()> {
         self.file.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SplitWriter;
+    use std::io::{self, Write};
+    use std::path::PathBuf;
+
+    fn test_output_path() -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("dbackup-split-{}", uuid::Uuid::new_v4()))
+            .join("archive")
+    }
+
+    #[test]
+    fn rejects_zero_part_size_before_creating_output() {
+        let output_path = test_output_path();
+        let error = SplitWriter::new("input", &output_path, 0).err().unwrap();
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!output_path.with_file_name("archive.part001").exists());
+    }
+
+    #[test]
+    fn removes_stale_parts_when_reusing_output_base() {
+        let output_path = test_output_path();
+        let parent = output_path.parent().unwrap();
+        std::fs::create_dir_all(parent).unwrap();
+        std::fs::write(parent.join("archive.part001"), b"old part").unwrap();
+        std::fs::write(parent.join("archive.part002"), b"stale part").unwrap();
+        std::fs::write(parent.join("archive.part-not-numbered"), b"keep").unwrap();
+
+        let mut writer = SplitWriter::new("input", &output_path, 8).unwrap();
+        writer.write_all(b"new").unwrap();
+        drop(writer);
+
+        assert_eq!(std::fs::read(parent.join("archive.part001")).unwrap(), b"new");
+        assert!(!parent.join("archive.part002").exists());
+        assert!(parent.join("archive.part-not-numbered").exists());
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }

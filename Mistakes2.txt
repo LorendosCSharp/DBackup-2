@@ -1,0 +1,63 @@
+DBackup review: unresolved and new mistakes
+===========================================
+
+Scope: current Rust source and checked-in YAML in this workspace, reviewed on 2026-11-04. `cargo check` succeeds with warnings; `cargo test` succeeds but runs zero tests.
+
+Resolved or partly resolved since Mistakes.txt
+-----------------------------------------------
+- The SSH argument type compile error is fixed; `cargo check` passes.
+- Target paths are now collected and passed to destinations. SSH uses those paths as rsync sources and reports a non-zero rsync exit.
+- Telegram now splits each supplied path, uses the returned part paths, and trims the token.
+- `trigger_backups` now has a `Result` return type, but failures are still logged and discarded (see item 1).
+
+Unresolved mistakes
+-------------------
+
+1. Target and delivery failures still appear successful
+--------------------------------------------------------
+`trigger_backups` logs target and destination errors, then returns `Ok(())`. Telegram similarly logs metadata, split, and upload failures and ultimately returns `Ok(())`. `main` also ignores the result of `trigger_backups`. A failed or partial backup can therefore be reported as a successful process run.
+
+2. PostgreSQL target still returns an empty path as success
+----------------------------------------------------------
+`PostgresTarget::archive` in `src/core/target.rs` returns `Ok(PathBuf::new())` without creating a dump. This can pass an invalid source path to destinations and marks an unimplemented backup as successful.
+
+3. SplitWriter still permits zero-size writes and leaves stale parts
+-------------------------------------------------------------------
+`SplitWriter::max_size(0)` is accepted; `write` then repeatedly writes a zero-length chunk without consuming the buffer. Reusing an output base with fewer parts also leaves old higher-numbered parts in place. `split_archive` filters directory-entry errors with `filter_map(Result::ok)`, potentially hiding incomplete enumeration and including stale matching parts.
+
+4. Archive output names can still collide and truncate prior output
+-------------------------------------------------------------------
+`FileTarget::archive` uses `File::create`, which truncates an existing path. The generated suffix is only a hash of the current subsecond timestamp reduced to 100,000 values, not a uniqueness guarantee. A collision can overwrite an earlier archive.
+
+5. SSH key configuration is still ignored
+-----------------------------------------
+Both checked-in backup YAML examples contain `key_path`, but `SSHDestination` has no such field and does not pass a key to SSH. Serde accepts unknown fields by default, so the configuration silently has no effect.
+
+6. Several configuration settings remain unused or misleading
+-------------------------------------------------------------
+`cron` is parsed but backups run immediately in `main`; `local_backups_path` is parsed but never used. `Settings::read` reports `settigns.yaml` instead of `settings.yaml` on read failure. Relative paths are interpreted from the process working directory without documenting or validating that base.
+
+7. Runtime I/O errors are still mislabeled
+------------------------------------------
+`src/core/target.rs` maps archive creation and archive-writing failures to `ConfigError::FileRead`; this reports the wrong operation and conflates configuration loading with runtime backup failures. The output-create error path also appends the stray text `test`.
+
+8. Parallel result collection still uses unnecessary shared state
+-----------------------------------------------------------------
+`trigger_backups` and Telegram collect Rayon results using `Arc<Mutex<Vec<_>>>` and `unwrap()`. These collections are local to each operation and can be collected from the parallel iterator directly; mutex poisoning currently causes a panic.
+
+9. No tests cover the risky paths
+--------------------------------
+`cargo test` reports zero tests. In particular, archive creation, split boundaries and reruns, YAML compatibility, destination failures, and result propagation remain unverified.
+
+New mistakes found
+------------------
+
+10. Configured file-target container behavior is not implemented
+----------------------------------------------------------------
+`FileTarget` deserializes `is_container`, `container_name`, and `stop_on_backup`, but `archive` ignores all three and archives the local `path` directly. YAML can therefore request container-related behavior that never occurs.
+
+11. Telegram uploads split parts concurrently
+---------------------------------------------
+Telegram sends the returned parts with `into_par_iter().for_each`. The upload/message order is nondeterministic. If a recipient relies on chat order to reassemble a multipart archive, the resulting archive can be corrupted; preserve ordered delivery or make and document filename-based reassembly explicit.
+
+Recommended next steps: propagate target and destination failures through `main`; make the PostgreSQL target fail explicitly until implemented; fix split size and stale-part handling; then add focused tests for the artifact and split flows.

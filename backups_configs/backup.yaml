@@ -9,8 +9,8 @@
       remote_directory: ""
   - type: telegram
     config:
-      chat_id: 0
-      bot_keypath: ""
+      chat_id: 1698871291
+      bot_keypath: "/home/lorendos/Документы/tg"
   targets:
   - type: file
     config:

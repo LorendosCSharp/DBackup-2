@@ -12,7 +12,6 @@ use super::target::{
     PostgresTarget
 };
 use rayon::prelude::*;
-use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(default)]
@@ -118,21 +117,20 @@ pub fn trigger_backups(settings:&Settings,backup_services:Vec<BackupService>)->R
 
         //Spliting the proccess onto multiple CPUs is pretty easy. Same shit in python is just unpossible the right way
         //Rust even says if I do some wrong multi core shenanigans, like the archive_paths was just a Vec, and rust has warned me to change it. 
-        let archive_paths=Arc::new(Mutex::new(Vec::new()));
-        service.targets.into_par_iter().for_each(|target|{
+        let archive_paths: Vec<PathBuf> = service.targets.into_par_iter().filter_map(|target|{
             match generate_archive_target(settings, target){
                 Ok(path)=>{
                     let path_o=path.display().to_string();
                     println!("some good: {path_o}, {service_name}");
-                    archive_paths.lock().unwrap().push(path);
+                    Some(path)
                 }
                 Err(error)=>{
-                    eprintln!("{error:?}")
+                    eprintln!("{error:?}");
+                    None
                 }
             }
-        });
-
-        let archive_paths:Vec<PathBuf> = Arc::try_unwrap(archive_paths).expect("Multiple references exist").into_inner().expect("Mutex poisoned");
+        }).collect();
+        println!("{:?}",archive_paths);
         for destination_ in service.destinations{
             match send_archieves(destination_, settings, &archive_paths){
                 Ok(_)=>{

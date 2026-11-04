@@ -54,10 +54,10 @@ impl TargetFunction for FileTarget {
 
         let name = source_path.file_name().ok_or_else(|| {}).map_err(|_| ConfigError::NoName { path:source_path.display().to_string(), message: "".into() })?;
 
-        output_path.push(format!("{:?}[{}]",name, generate_hash()));
+        output_path.push(format!("{}{}",name.to_string_lossy(), generate_hash()));
         output_path.set_extension("tar.gz");
 
-        let output = File::create(&output_path).map_err(|source| ConfigError::FileRead {path: output_path.display().to_string()+"test",source,})?;
+        let output = File::create(&output_path).map_err(|source| ConfigError::FileCreate {path: output_path.display().to_string(),source,})?;
 
         let encoder = GzEncoder::new(output, Compression::new(settings.compression_magnitude));
         let mut archive = Builder::new(encoder);
@@ -128,36 +128,60 @@ pub fn generate_archive_target(settings: &Settings,target: Target,) -> Result<pa
     }
 }
 
-//Returns a path to a directory not a file
-pub fn split_archive(settings: &Settings,path:&PathBuf) -> Result<path::PathBuf, ConfigError>{
+// Returns a path to a directory, not a file.
+pub fn split_archive(settings: &Settings, input_path: &PathBuf, output_path: &PathBuf, part_size:u64) -> Result<Vec<path::PathBuf>, ConfigError> {
 
-    let mut correct_path:PathBuf=PathBuf::from(path);
+    // Gets the name of the input directory/file.
+    let name = input_path.file_name().ok_or_else(|| ConfigError::NoName {path: input_path.display().to_string(),message: "".into(),})?;
 
+    // Creates {output_path}/{filename}/
+    let correct_path = output_path.join(name);
 
-    //saves files under {backup_path}/filename/filename_part{part}.tar.gz
-    let name = path.file_name().ok_or_else(|| {}).map_err(|_| ConfigError::NoName { path:path.display().to_string(), message: "".into() })?;
-    correct_path.pop();
-    correct_path.push(name);
+    std::fs::create_dir_all(&correct_path).map_err(|source| ConfigError::FileCreate {path: correct_path.display().to_string(),source,})?;
 
-    let split_writer = split_writer::SplitWriter::new(&correct_path).map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,})?.max_size(50*1024*1024);
-    let encoder = GzEncoder::new(split_writer,Compression::new(settings.compression_magnitude));
-    
+    // Saves files under {output_path}/{filename}/{filename}.part{part}
+    let archive_path = correct_path.join(name);
+
+    let split_writer = split_writer::SplitWriter::new(input_path, &archive_path, part_size).map_err(|source| ConfigError::FileCreate {path: archive_path.display().to_string(),source,})?;
+
+    let encoder = GzEncoder::new(split_writer, Compression::new(settings.compression_magnitude));
+
     let mut archive = Builder::new(encoder);
 
     archive.follow_symlinks(false);
 
-    if path.is_dir(){
-        archive.append_dir_all(".", path).map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,})?
+    if input_path.is_dir() {
+        archive.append_dir_all(".", input_path).map_err(|source| ConfigError::FileRead {path: input_path.display().to_string(),source,})?
     }
-    else{
-        archive.append_path_with_name(&path,name).map_err(|source| ConfigError::FileRead {path: path.display().to_string(),source,})?;
+    else {
+        archive.append_path_with_name(input_path, name).map_err(|source| ConfigError::FileRead {path: input_path.display().to_string(),source,})?;
     }
-    let encoder = archive.into_inner().map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,})?;
-    // Finish gzip compression.
-    let split_writer = encoder.finish().map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,})?;
-    drop(split_writer);
-    Ok(correct_path)
 
+    let encoder = archive.into_inner().map_err(|source| ConfigError::FileCreate {path: archive_path.display().to_string(),source,})?;
+
+    // Finish gzip compression.
+    let split_writer = encoder.finish().map_err(|source| ConfigError::FileCreate {path: archive_path.display().to_string(),source,})?;
+
+    drop(split_writer);
+
+    let part_prefix = format!("{}.part", name.to_string_lossy());
+    // Collect all generated archive parts.
+    // My display was too small, so I was needing to use this code style
+    let mut archive_parts: Vec<PathBuf> = std::fs::read_dir(&correct_path)
+        .map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,})?
+        .map(|entry| entry.map_err(|source| ConfigError::FileRead {path: correct_path.display().to_string(),source,}))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|filename| filename.to_string_lossy().strip_prefix(&part_prefix).map(str::to_owned))
+                .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+        .collect();
+
+    archive_parts.sort();
+    Ok(archive_parts)
 }
 
 
@@ -168,3 +192,4 @@ fn generate_hash() -> String {
 
     format!("{:05}", hasher.finish() % 100_000)
 }
+
