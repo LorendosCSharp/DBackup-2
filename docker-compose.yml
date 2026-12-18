@@ -1,0 +1,15 @@
+services:
+  dbackup:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/localtime:/etc/localtime:ro
+      - ./settings.yaml:/app/settings.yaml:ro
+      - ./backups_configs:/app/backups_configs:ro
+      - dbackup_archives:/app/archives
+      - dbackup_local_backups:/app/local_backups
+
+volumes:
+  dbackup_archives:
+  dbackup_local_backups:

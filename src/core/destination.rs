@@ -316,6 +316,7 @@ mod tests {
             temp_archive_path: std::env::temp_dir().join("dbackup-test-archives"),
             local_backups_path: std::env::temp_dir().join("dbackup-test-local"),
             compression_magnitude: 1,
+            cron: "0 0 * * *".into(),
         }
     }
 

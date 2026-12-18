@@ -38,6 +38,16 @@ pub enum ConfigError {
     },
     #[error("Operation is not supported: {0}")]
     Unsupported(String),
+    #[error("Invalid backup target: {0}")]
+    InvalidTarget(String),
+    #[error("Docker operation failed: {0}")]
+    Docker(String),
+    #[error("Invalid cron schedule for service '{service}' ('{expression}'): {message}")]
+    CronSchedule {
+        service: String,
+        expression: String,
+        message: String,
+    },
     #[error("Backup operations failed: {0}")]
     BackupFailures(String),
     #[error("Action failed: {action}; cleanup also failed: {cleanup}")]

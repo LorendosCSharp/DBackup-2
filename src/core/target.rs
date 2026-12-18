@@ -1,19 +1,26 @@
 use crate::core::{error::ConfigError, settings::Settings, split_writer};
 use flate2::{Compression, write::GzEncoder};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
     fs::{self, File},
     path,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use tar::Builder;
+
+use crate::core::docker;
 
 pub trait TargetFunction {
     fn archive(&self, settings: &Settings) -> Result<path::PathBuf, ConfigError>;
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "type", content = "config", rename_all = "snake_case")]
+#[serde(
+    tag = "type",
+    content = "config",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum Target {
     File(FileTarget),
     Postgres(PostgresTarget),
@@ -21,45 +28,135 @@ pub enum Target {
 
 // ------------------------------------------------------------------
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(
+    tag = "type",
+    content = "config",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum FileSource {
+    HostPath {
+        path: PathBuf,
+    },
+    DockerVolume {
+        volume: String,
+        #[serde(default)]
+        subpath: PathBuf,
+    },
+}
+
+#[derive(Debug, Serialize)]
 pub struct FileTarget {
-    path: PathBuf,
-    is_container: bool,
-    container_name: String,
-    stop_on_backup: bool,
+    source: FileSource,
 }
 
 impl FileTarget {
-    pub fn new(
-        path: PathBuf,
-        is_container: bool,
-        container_name: String,
-        stop_on_backup: bool,
-    ) -> Self {
-        Self {
-            path,
-            is_container,
-            container_name,
-            stop_on_backup,
-        }
+    pub fn new(source: FileSource) -> Self {
+        Self { source }
     }
 }
 
-impl Default for FileTarget {
-    fn default() -> Self {
-        Self {
-            path: "".into(),
-            is_container: false,
-            container_name: "".into(),
-            stop_on_backup: true,
+impl<'de> Deserialize<'de> for FileTarget {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FileTargetConfig {
+            #[serde(default)]
+            source: Option<FileSource>,
+            #[serde(default)]
+            path: Option<PathBuf>,
         }
+
+        let config = FileTargetConfig::deserialize(deserializer)?;
+        let source = match (config.source, config.path) {
+            (Some(_), Some(_)) => {
+                return Err(de::Error::custom(
+                    "file target cannot define both 'source' and the legacy 'path'",
+                ));
+            }
+            (Some(source), None) => {
+                match &source {
+                    FileSource::HostPath { path } if path.as_os_str().is_empty() => {
+                        return Err(de::Error::custom("file target host path cannot be empty"));
+                    }
+                    FileSource::DockerVolume { volume, subpath } => {
+                        docker::validate_volume_name(volume).map_err(de::Error::custom)?;
+                        docker::validate_subpath(subpath).map_err(de::Error::custom)?;
+                    }
+                    FileSource::HostPath { .. } => {}
+                }
+                source
+            }
+            (None, Some(path)) if !path.as_os_str().is_empty() => FileSource::HostPath { path },
+            (None, Some(_)) => {
+                return Err(de::Error::custom("file target host path cannot be empty"));
+            }
+            (None, None) => {
+                return Err(de::Error::custom(
+                    "file target requires a 'source' or legacy 'path'",
+                ));
+            }
+        };
+        Ok(Self { source })
     }
 }
 
 impl TargetFunction for FileTarget {
     fn archive(&self, settings: &Settings) -> Result<path::PathBuf, ConfigError> {
-        let source_path = &self.path;
+        match &self.source {
+            FileSource::HostPath { path } => self.archive_path(settings, path),
+            FileSource::DockerVolume { volume, subpath } => {
+                let exported = docker::export_volume(volume, subpath, &settings.temp_archive_path)?;
+                let archive_result = self.archive_path(settings, &exported.path);
+                let cleanup_result = fs::remove_dir_all(&exported.workspace);
+
+                match (archive_result, cleanup_result) {
+                    (Ok(archive_path), Ok(())) => Ok(archive_path),
+                    (Err(action_error), Ok(())) => Err(action_error),
+                    (Err(action_error), Err(cleanup_error)) => Err(ConfigError::Rollback {
+                        action: action_error.to_string(),
+                        cleanup: format!(
+                            "could not remove Docker export workspace '{}': {cleanup_error}",
+                            exported.workspace.display()
+                        ),
+                    }),
+                    (Ok(archive_path), Err(cleanup_error)) => {
+                        let cleanup_error = ConfigError::FileDelete {
+                            path: exported.workspace.display().to_string(),
+                            source: cleanup_error,
+                        };
+                        match fs::remove_file(&archive_path) {
+                            Ok(()) => Err(cleanup_error),
+                            Err(rollback_error) => Err(ConfigError::Rollback {
+                                action: cleanup_error.to_string(),
+                                cleanup: format!(
+                                    "could not remove generated archive '{}': {rollback_error}",
+                                    archive_path.display()
+                                ),
+                            }),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl FileTarget {
+    fn archive_path(
+        &self,
+        settings: &Settings,
+        source_path: &Path,
+    ) -> Result<path::PathBuf, ConfigError> {
+        if source_path.as_os_str().is_empty() {
+            return Err(ConfigError::InvalidTarget(
+                "host path source cannot be empty".into(),
+            ));
+        }
         if !source_path.exists() {
             return Err(ConfigError::FileRead {
                 path: source_path.display().to_string(),
@@ -77,13 +174,10 @@ impl TargetFunction for FileTarget {
         })?;
         let mut output_path = settings.temp_archive_path.clone();
 
-        let name = source_path
-            .file_name()
-            .ok_or_else(|| {})
-            .map_err(|_| ConfigError::NoName {
-                path: source_path.display().to_string(),
-                message: "".into(),
-            })?;
+        let name = source_path.file_name().ok_or_else(|| ConfigError::NoName {
+            path: source_path.display().to_string(),
+            message: "".into(),
+        })?;
 
         // FIX: UUIDs prevent same-second/concurrent targets with the same basename from overwriting each other.
         output_path.push(format!(
@@ -156,31 +250,13 @@ impl TargetFunction for FileTarget {
 
 // ------------------------------------------------------------------
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(default)]
-pub struct PostgresTarget {
-    is_container: bool,
-    container_name: String,
-    stop_on_backup: bool,
-}
+#[derive(Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostgresTarget {}
 
 impl PostgresTarget {
-    pub fn new(is_container: bool, container_name: String, stop_on_backup: bool) -> Self {
-        Self {
-            is_container,
-            container_name,
-            stop_on_backup,
-        }
-    }
-}
-
-impl Default for PostgresTarget {
-    fn default() -> Self {
-        Self {
-            is_container: false,
-            container_name: "".into(),
-            stop_on_backup: true,
-        }
+    pub fn new() -> Self {
+        Self {}
     }
 }
 
@@ -197,7 +273,7 @@ impl TargetFunction for PostgresTarget {
 
 pub fn generate_archive_target(
     settings: &Settings,
-    target: Target,
+    target: &Target,
 ) -> Result<path::PathBuf, ConfigError> {
     match target {
         Target::File(file_target) => file_target.archive(settings),
@@ -353,6 +429,7 @@ mod tests {
                 .join(format!("dbackup-target-{}", uuid::Uuid::new_v4())),
             local_backups_path: std::env::temp_dir().join("dbackup-local"),
             compression_magnitude: 1,
+            cron: "0 0 * * *".into(),
         }
     }
 
@@ -362,7 +439,7 @@ mod tests {
         let source = settings.config_path.join("source.txt");
         fs::create_dir_all(&settings.config_path).unwrap();
         fs::write(&source, b"backup payload").unwrap();
-        let target = FileTarget::new(source, false, String::new(), true);
+        let target = FileTarget::new(FileSource::HostPath { path: source });
 
         let archive = target.archive(&settings).unwrap();
 
@@ -375,16 +452,57 @@ mod tests {
     #[test]
     fn file_target_rejects_missing_source() {
         let settings = test_settings();
-        let target = FileTarget::new(
-            settings.temp_archive_path.join("missing"),
-            false,
-            String::new(),
-            true,
-        );
+        let target = FileTarget::new(FileSource::HostPath {
+            path: settings.temp_archive_path.join("missing"),
+        });
 
         let error = target.archive(&settings).unwrap_err();
 
         assert!(matches!(error, ConfigError::FileRead { .. }));
+    }
+
+    #[test]
+    fn file_target_deserializes_docker_volume_and_legacy_path_sources() {
+        let docker_target: Target = serde_saphyr::from_str(
+            "type: file\nconfig:\n  source:\n    type: docker_volume\n    config:\n      volume: database-data\n      subpath: pgdata\n",
+        )
+        .unwrap();
+        let legacy_target: Target =
+            serde_saphyr::from_str("type: file\nconfig:\n  path: /srv/files\n").unwrap();
+
+        assert!(matches!(
+            docker_target,
+            Target::File(FileTarget {
+                source: FileSource::DockerVolume { .. },
+            })
+        ));
+        assert!(matches!(
+            legacy_target,
+            Target::File(FileTarget {
+                source: FileSource::HostPath { .. },
+            })
+        ));
+    }
+
+    #[test]
+    fn file_target_rejects_unknown_container_flags() {
+        let parsed: Result<Target, _> = serde_saphyr::from_str(
+            "type: file\nconfig:\n  path: /srv/files\n  is_container: true\n",
+        );
+
+        assert!(parsed.is_err());
+    }
+
+    #[test]
+    fn file_target_rejects_ambiguous_and_empty_sources() {
+        let both_sources: Result<Target, _> = serde_saphyr::from_str(
+            "type: file\nconfig:\n  path: /srv/files\n  source:\n    type: host_path\n    config:\n      path: /other\n",
+        );
+        let empty_source: Result<Target, _> =
+            serde_saphyr::from_str("type: file\nconfig:\n  path: ''\n");
+
+        assert!(both_sources.is_err());
+        assert!(empty_source.is_err());
     }
 
     #[test]

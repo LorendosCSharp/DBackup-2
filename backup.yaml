@@ -1,27 +1,38 @@
-name: daily_backup
-destinations:
-- type: ssh
-  config:
-    user: ""
-    ip: ""
-    port: 22
-    key_path: ""
-    remote_directory: ""
-- type: telegram
-  config:
-    chat_id: 0
-    bot_keypath: ""
-targets:
-- type: file
-  config:
-    path: ""
-    is_container: false
-    container_name: ""
-    stop_on_backup: true
-- type: postgres
-  config:
-    is_container: false
-    container_name: ""
-    stop_on_backup: true
-cron: 0 0 * * *
-include: true
+
+- name: homelab-backup-template
+  destinations:
+    - type: local
+      config:
+        destination_path: /app/local_backups
+    - type: ssh
+      config:
+        user: REPLACE_WITH_SSH_USER
+        ip: REPLACE_WITH_SSH_HOST
+        port: 22
+        remote_directory: /srv/backups
+    - type: telegram
+      config:
+        chat_id: 0
+        bot_keypath: /run/secrets/telegram_bot_token
+  targets:
+    # Host path must be mounted into the DBackup container at this path.
+    - type: file
+      config:
+        source:
+          type: host_path
+          config:
+            path: /mnt/host-data
+    # Use the actual Docker Engine volume name (Compose may prefix it).
+    - type: file
+      config:
+        source:
+          type: docker_volume
+          config:
+            volume: REPLACE_WITH_DOCKER_VOLUME_NAME
+            subpath: ""
+    # PostgreSQL target is currently unimplemented and will fail if enabled.
+    - type: postgres
+      config: {}
+  cron: "30 2 * * *"
+  # Keep false until placeholders are replaced and unsupported targets removed.
+  include: false

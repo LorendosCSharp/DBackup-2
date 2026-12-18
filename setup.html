@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Build and configure DBackup as a standalone server process or with Docker Compose.">
+  <title>DBackup Setup Guide</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17212b;
+      --muted: #526170;
+      --paper: #f3f6f9;
+      --panel: #fff;
+      --line: #dce4ec;
+      --accent: #176b87;
+      --accent-soft: #e5f3f7;
+      --warn: #7b4c00;
+      --warn-soft: #fff3d6;
+      --shadow: 0 10px 28px rgb(23 33 43 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    header {
+      padding: 54px max(24px, calc((100% - 1040px) / 2));
+      background: linear-gradient(125deg, #102d42, #176b87);
+      color: #fff;
+    }
+
+    header p { max-width: 760px; color: #e1f1f5; }
+    header .eyebrow {
+      margin: 0 0 10px;
+      color: #bde8f1;
+      font-size: .8rem;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 850px;
+      margin: 0;
+      font-size: clamp(2.1rem, 6vw, 3.6rem);
+      line-height: 1.08;
+      letter-spacing: -.04em;
+    }
+
+    main {
+      width: min(1040px, calc(100% - 32px));
+      margin: 28px auto 56px;
+    }
+
+    nav, section, .summary {
+      margin: 16px 0;
+      padding: clamp(18px, 3vw, 28px);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    nav a {
+      display: inline-block;
+      margin: 4px 14px 4px 0;
+      color: var(--accent);
+      font-weight: 650;
+      text-decoration: none;
+    }
+
+    nav a:hover { text-decoration: underline; }
+    h2 { margin: 0 0 12px; font-size: 1.55rem; line-height: 1.25; }
+    h3 { margin: 18px 0 7px; font-size: 1.08rem; }
+    p { margin: 9px 0; }
+    ul, ol { padding-left: 1.3rem; }
+    li { margin: 6px 0; }
+    a { color: var(--accent); overflow-wrap: anywhere; }
+    .muted { color: var(--muted); }
+
+    .notice, .warning {
+      margin: 14px 0;
+      padding: 14px 16px;
+      border-left: 4px solid var(--accent);
+      border-radius: 7px;
+      background: var(--accent-soft);
+    }
+
+    .warning {
+      border-color: #d3921e;
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fbfdff;
+    }
+
+    code {
+      padding: .12em .35em;
+      border-radius: 4px;
+      background: #edf2f6;
+      color: #23384a;
+      font: .9em ui-monospace, SFMono-Regular, Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+
+    pre {
+      overflow-x: auto;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: #f7f9fb;
+      line-height: 1.5;
+    }
+
+    pre code { padding: 0; background: transparent; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f7f9fb; }
+    footer { padding: 18px; color: var(--muted); text-align: center; font-size: .9rem; }
+
+    @media (max-width: 640px) {
+      header { padding-top: 40px; padding-bottom: 40px; }
+      main { width: min(100% - 20px, 1040px); margin-top: 12px; }
+      table { font-size: .9rem; }
+      th, td { padding: 7px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="eyebrow">DBackup · Setup</p>
+    <h1>Build, configure, and run DBackup</h1>
+    <p>This guide covers a native server install and the included Docker Compose deployment, including settings, multiple backup services, targets, destinations, and cron scheduling.</p>
+  </header>
+
+  <main>
+    <div class="summary">
+      <h2>Quick facts</h2>
+      <ul>
+        <li>DBackup reads <code>settings.yaml</code> from its current working directory.</li>
+        <li>It loads every <code>.yaml</code> and <code>.yml</code> file in the configured <code>config_path</code> directory. Each file contains a YAML list and can hold multiple backup services.</li>
+        <li>The process stays running to schedule enabled services. A service-level <code>cron</code> overrides the global setting; if omitted, the service uses <code>settings.yaml</code>.</li>
+        <li>Schedules use five-field cron expressions and local time. No backup runs immediately at startup; the scheduler waits for the next occurrence.</li>
+      </ul>
+      <p><a href="template.yaml">Open the example template</a></p>
+    </div>
+
+    <nav aria-label="On this page">
+      <a href="#requirements">Requirements</a>
+      <a href="#docker">Docker Compose</a>
+      <a href="#standalone">Standalone</a>
+      <a href="#settings">Settings</a>
+      <a href="#services">Backup service files</a>
+      <a href="#cron">Cron</a>
+      <a href="#sources">Targets and destinations</a>
+    </nav>
+
+    <section id="requirements">
+      <h2>Requirements</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>Building from source</h3>
+          <p>Install Rust and Cargo (Rust 1.85 or newer supports this project’s Rust 2024 edition), then build from the repository root.</p>
+        </article>
+        <article class="card">
+          <h3>Optional runtime tools</h3>
+          <p><code>rsync</code> is used by local and SSH destinations. SSH delivery also needs an SSH client. Docker-volume targets need the Docker CLI and access to a Docker Engine.</p>
+        </article>
+        <article class="card">
+          <h3>Network and credentials</h3>
+          <p>Telegram delivery needs outbound HTTPS and a bot-token file. SSH delivery needs reachable SSH service and usable client credentials/host keys.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="docker">
+      <h2>Run with Docker Compose</h2>
+      <p>The included <a href="docker-compose.yml">Compose file</a> builds the app from the <a href="Dockerfile">Dockerfile</a>, mounts the Docker socket and configuration, and persists the archive directories in named volumes.</p>
+      <pre><code>docker compose up --build -d
+docker compose logs -f dbackup</code></pre>
+      <p>The scheduler waits for the next cron time. Use <code>docker compose down</code> to stop it; this keeps the named volumes. Avoid <code>docker compose down -v</code> unless you intend to delete those volumes.</p>
+
+      <h3>Docker volumes and host paths</h3>
+      <ul>
+        <li>For <code>docker_volume</code>, configure the actual Docker Engine volume name. Compose commonly prefixes a declared volume with the project name; check with <code>docker volume ls</code>.</li>
+        <li>For <code>host_path</code>, add a bind mount to the DBackup service. For example, add <code>/srv/media:/mnt/media:ro</code> under its Compose <code>volumes</code>, then configure the target path as <code>/mnt/media</code>.</li>
+        <li>The Compose file mounts <code>/etc/localtime</code>, so cron schedules use the Linux host's local timezone.</li>
+      </ul>
+
+      <div class="warning">
+        <strong>Docker socket warning:</strong> mounting <code>/var/run/docker.sock</code> gives DBackup broad control over the Docker Engine and effectively host-level privileges. Keep the controller and its configuration trusted; never expose an unauthenticated Docker API publicly.
+      </div>
+
+      <h3>Credentials inside the app container</h3>
+      <p><code>bot_keypath</code> must name a file visible inside the container. Mount a token file read-only, for example:</p>
+      <pre><code>- ./secrets/telegram-token:/run/secrets/telegram_bot_token:ro</code></pre>
+      <p>The SSH destination uses the container's normal SSH client configuration and default key locations. There is no <code>key_path</code> field in the current SSH configuration; mount SSH configuration/keys into the container if needed.</p>
+    </section>
+
+    <section id="standalone">
+      <h2>Run as a standalone server process</h2>
+      <p>Build from the repository root, then keep the process running so it can execute scheduled services:</p>
+      <pre><code>cargo build --locked --release
+./target/release/dbackup</code></pre>
+      <p>Run it with the repository root (or another working directory containing <code>settings.yaml</code>) as its current directory. Relative settings paths resolve from that directory. Use a service manager such as systemd to start it on boot and restart it if it exits.</p>
+      <ul>
+        <li>A <code>host_path</code> target points directly to a path on the server; no bind mount is needed.</li>
+        <li>A <code>docker_volume</code> target works in standalone mode too, provided Docker is installed and the running user can access the Docker Engine socket.</li>
+        <li>Install <code>rsync</code> for local/SSH delivery and an SSH client for SSH delivery.</li>
+      </ul>
+    </section>
+
+    <section id="settings">
+      <h2>Configure <code>settings.yaml</code></h2>
+      <p>The settings file is read from the process working directory. Paths may be relative to that directory or absolute.</p>
+      <pre><code>config_path: backups_configs
+temp_archive_path: archives
+local_backups_path: local_backups
+compression_magnitude: 6
+cron: "0 0 * * *"</code></pre>
+      <table>
+        <thead><tr><th>Setting</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>config_path</code></td><td>Directory scanned for YAML service files.</td></tr>
+          <tr><td><code>temp_archive_path</code></td><td>Temporary archives and Docker export workspaces. The app creates this directory.</td></tr>
+          <tr><td><code>local_backups_path</code></td><td>Currently unused by the application. A <code>local</code> destination uses its own <code>destination_path</code>.</td></tr>
+          <tr><td><code>compression_magnitude</code></td><td>Gzip compression level for generated archives.</td></tr>
+          <tr><td><code>cron</code></td><td>Default five-field schedule for services that omit their own <code>cron</code>. If omitted, defaults to midnight: <code>0 0 * * *</code>.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="services">
+      <h2>Configure backup services</h2>
+      <p>Every YAML file under <code>config_path</code> must contain a list of services. A single file may contain several entries; DBackup combines the entries from all YAML files in the directory. For example, save this as <code>backups_configs/homelab.yaml</code>:</p>
+      <pre><code>- name: database-volume
+  destinations:
+    - type: local
+      config:
+        destination_path: /app/local_backups
+  targets:
+    - type: file
+      config:
+        source:
+          type: docker_volume
+          config:
+            volume: homelab_postgres-data
+            subpath: ""
+  include: true
+
+- name: media-files
+  destinations:
+    - type: telegram
+      config:
+        chat_id: 123456789
+        bot_keypath: /run/secrets/telegram_bot_token
+  targets:
+    - type: file
+      config:
+        source:
+          type: host_path
+          config:
+            path: /mnt/media
+  cron: "15 3 * * *"
+  include: true</code></pre>
+      <p>The first service has no <code>cron</code>, so it uses the global setting. The second runs at 03:15 local time instead. Set <code>include: false</code> to leave a service configured but unscheduled.</p>
+      <p>In Compose, mount <code>/mnt/media</code> into the DBackup container and mount the Telegram token file at the configured path. Replace the example volume name with the actual name shown by Docker.</p>
+      <p>Configuration is strict for target types and fields. The older file-target form <code>config: { path: /some/path }</code> is still accepted as a host path. Don’t combine it with <code>source</code>.</p>
+      <p><a href="template.yaml">The full template</a> includes every current target and destination type; it is disabled by default.</p>
+    </section>
+
+    <section id="cron">
+      <h2>Cron behavior</h2>
+      <ul>
+        <li>Use the standard five fields: <code>minute hour day-of-month month day-of-week</code>.</li>
+        <li>Examples: <code>"0 2 * * *"</code> means daily at 02:00; <code>"*/15 * * * *"</code> means every 15 minutes.</li>
+        <li>A service-level <code>cron</code> overrides <code>settings.yaml</code>. Omit it to inherit the global schedule.</li>
+        <li>Schedules use local time. The app does not run services immediately at startup and does not replay missed occurrences after downtime.</li>
+        <li>Services execute sequentially. A failure is reported, but the scheduler stays running for later occurrences.</li>
+      </ul>
+    </section>
+
+    <section id="sources">
+      <h2>Targets and destinations</h2>
+      <table>
+        <thead><tr><th>Type</th><th>Configuration and notes</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>file</code> / <code>host_path</code></td>
+            <td>Archives a file or directory visible to the app. In Compose, bind-mount host data into the DBackup container and use the container-side path.</td>
+          </tr>
+          <tr>
+            <td><code>file</code> / <code>docker_volume</code></td>
+            <td>Exports an explicitly named Docker volume through a digest-pinned, read-only helper container. An optional relative <code>subpath</code> selects a folder/file within it. Container writable layers and Docker bind mounts are not volume sources.</td>
+          </tr>
+          <tr>
+            <td><code>postgres</code></td>
+            <td>Accepted as <code>type: postgres</code> with <code>config: {}</code>, but not implemented yet; a scheduled run reports it as unsupported.</td>
+          </tr>
+          <tr>
+            <td><code>local</code></td>
+            <td><code>destination_path</code> is the directory where archive copies are written.</td>
+          </tr>
+          <tr>
+            <td><code>ssh</code></td>
+            <td>Requires <code>user</code>, <code>ip</code>, <code>port</code>, and <code>remote_directory</code>. The client uses SSH's normal key/host configuration; <code>key_path</code> is not a supported YAML field.</td>
+          </tr>
+          <tr>
+            <td><code>telegram</code></td>
+            <td>Requires <code>chat_id</code> and <code>bot_keypath</code>, the path to a file containing the bot token.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="warning">
+        A read-only Docker volume export is best-effort, not an atomic snapshot. Files may change during backup. For databases, use a database-native backup method for consistent recovery; PostgreSQL backups are not implemented here.
+      </div>
+    </section>
+  </main>
+
+  <footer>DBackup setup guide · Configuration and behavior described for the current project version.</footer>
+</body>
+</html>

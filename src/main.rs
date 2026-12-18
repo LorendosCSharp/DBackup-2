@@ -1,7 +1,7 @@
 mod core;
 
 use crate::core::{
-    backup_service::{BackupService, serialize_all, trigger_backups},
+    backup_service::{BackupService, run_scheduled_backups, serialize_all},
     settings::Settings,
 };
 use std::path::Path;
@@ -45,8 +45,9 @@ fn main() {
             std::process::exit(1);
         }
     }
-    if let Err(error) = trigger_backups(&settings, backup_services) {
-        eprintln!("Backup execution failed: {error}");
+    if let Err(error) = run_scheduled_backups(&settings, backup_services) {
+        eprintln!("Backup scheduler failed: {error}");
+        report_startup_failure(&format!("Backup scheduler failed: {error}"));
         std::process::exit(1);
     }
 }
