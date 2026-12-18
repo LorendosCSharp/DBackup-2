@@ -26,21 +26,20 @@ pub enum ConfigError {
     },
 
     #[error("Failed to parse YAML in '{path}': {message}")]
-    YamlParse {
-        path: String,
-        message: String,
-    },
+    YamlParse { path: String, message: String },
 
     #[error("Failed to get the name in '{path}': {message}")]
-    NoName {
-        path: String,
-        message: String,
-    },
+    NoName { path: String, message: String },
     #[error("Failed to send '{path}' to {to}: {message}")]
     FileSend {
-        to:String,
+        to: String,
         path: String,
         message: String,
     },
+    #[error("Operation is not supported: {0}")]
+    Unsupported(String),
+    #[error("Backup operations failed: {0}")]
+    BackupFailures(String),
+    #[error("Action failed: {action}; cleanup also failed: {cleanup}")]
+    Rollback { action: String, cleanup: String },
 }
-

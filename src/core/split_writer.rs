@@ -1,4 +1,3 @@
-
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -61,10 +60,7 @@ impl SplitWriter {
         self.part += 1;
         self.current_size = 0;
 
-        self.file = File::create(part_path(
-            &self.output_path,
-            self.part,
-        ))?;
+        self.file = File::create(part_path(&self.output_path, self.part))?;
 
         Ok(())
     }
@@ -104,41 +100,42 @@ impl Write for SplitWriter {
 
 #[cfg(test)]
 mod tests {
-    use super::SplitWriter;
-    use std::io::{self, Write};
-    use std::path::PathBuf;
-
-    fn test_output_path() -> PathBuf {
-        std::env::temp_dir()
-            .join(format!("dbackup-split-{}", uuid::Uuid::new_v4()))
-            .join("archive")
-    }
+    use super::*;
+    use std::fs;
+    use std::io::Write;
 
     #[test]
     fn rejects_zero_part_size_before_creating_output() {
-        let output_path = test_output_path();
-        let error = SplitWriter::new("input", &output_path, 0).err().unwrap();
+        let output_path = std::env::temp_dir()
+            .join(format!("dbackup-split-zero-{}", uuid::Uuid::new_v4()))
+            .join("archive");
+        let error = match SplitWriter::new("input", &output_path, 0) {
+            Ok(_) => panic!("zero part size should fail"),
+            Err(error) => error,
+        };
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(!output_path.with_file_name("archive.part001").exists());
     }
 
     #[test]
-    fn removes_stale_parts_when_reusing_output_base() {
-        let output_path = test_output_path();
-        let parent = output_path.parent().unwrap();
-        std::fs::create_dir_all(parent).unwrap();
-        std::fs::write(parent.join("archive.part001"), b"old part").unwrap();
-        std::fs::write(parent.join("archive.part002"), b"stale part").unwrap();
-        std::fs::write(parent.join("archive.part-not-numbered"), b"keep").unwrap();
+    fn writes_across_numbered_parts_and_removes_stale_parts() {
+        let parent = std::env::temp_dir().join(format!("dbackup-split-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&parent).unwrap();
+        let output_path = parent.join("archive");
+        fs::write(parent.join("archive.part001"), b"old").unwrap();
+        fs::write(parent.join("archive.part002"), b"stale").unwrap();
+        fs::write(parent.join("archive.part-not-numbered"), b"keep").unwrap();
 
-        let mut writer = SplitWriter::new("input", &output_path, 8).unwrap();
-        writer.write_all(b"new").unwrap();
+        let mut writer = SplitWriter::new("input", &output_path, 4).unwrap();
+        writer.write_all(b"abcdefghij").unwrap();
         drop(writer);
 
-        assert_eq!(std::fs::read(parent.join("archive.part001")).unwrap(), b"new");
-        assert!(!parent.join("archive.part002").exists());
+        assert_eq!(fs::read(parent.join("archive.part001")).unwrap(), b"abcd");
+        assert_eq!(fs::read(parent.join("archive.part002")).unwrap(), b"efgh");
+        assert_eq!(fs::read(parent.join("archive.part003")).unwrap(), b"ij");
+        assert!(!parent.join("archive.part004").exists());
         assert!(parent.join("archive.part-not-numbered").exists());
-        std::fs::remove_dir_all(parent).unwrap();
+        fs::remove_dir_all(parent).unwrap();
     }
 }

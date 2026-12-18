@@ -1,20 +1,30 @@
 mod core;
-use std::fs;
 
-use crate::core::{backup_service::{self, BackupService, serialize_all, trigger_backups}, settings::{self, Settings}};
+use crate::core::{
+    backup_service::{BackupService, serialize_all, trigger_backups},
+    settings::Settings,
+};
+use std::path::Path;
 
-fn main(){
+fn report_startup_failure(message: &str) {
+    if let Err(error) =
+        crate::core::backup_service::append_report_line(Path::new("backup_report.log"), message)
+    {
+        eprintln!("Could not write backup report: {error}");
+    }
+}
 
+fn main() {
+    let settings: Settings;
 
-    let settings:Settings;
-
-    match Settings::read(){
-        Ok(_settings)=>{
-            settings=_settings;
+    match Settings::read() {
+        Ok(_settings) => {
+            settings = _settings;
         }
-        Err(error)=>{
+        Err(error) => {
             eprintln!("Error while loading settings: {error}");
-            return;
+            report_startup_failure(&format!("Loading settings failed: {error}"));
+            std::process::exit(1);
         }
     }
 
@@ -22,18 +32,21 @@ fn main(){
     // let test_backup_service:BackupService = BackupService::test();
     // let yaml = serde_saphyr::to_string(&test_backup_service).unwrap();
     // fs::write("backup.yaml",yaml);
-    let backup_services:Vec<BackupService>;
+    let backup_services: Vec<BackupService>;
 
-    match serialize_all(settings.config_path.clone()){
-        Ok(services)=>{
+    match serialize_all(settings.config_path.clone()) {
+        Ok(services) => {
             println!("Loaded all services");
-            backup_services=services;
+            backup_services = services;
         }
-        Err(error)=>{
+        Err(error) => {
             eprintln!("Error while loading all services: {error}");
-            return;
+            report_startup_failure(&format!("Loading backup services failed: {error}"));
+            std::process::exit(1);
         }
     }
-    trigger_backups(&settings, backup_services);
-
+    if let Err(error) = trigger_backups(&settings, backup_services) {
+        eprintln!("Backup execution failed: {error}");
+        std::process::exit(1);
+    }
 }

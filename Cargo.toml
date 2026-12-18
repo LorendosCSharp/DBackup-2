@@ -10,9 +10,7 @@ uuid = { version = "1", features = ["v4"] }
 thiserror = "2"
 tar = "0.4.46"
 flate2 = "1.1.10"
-rayon = "1.12.0"
 frankenstein = {
     version = "0.52",
     features = ["client-ureq"]
 }
-chrono = "0.4.45"

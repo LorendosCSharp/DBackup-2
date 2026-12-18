@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Implementation and execution overview for DBackup.">
+  <title>DBackup — Project Overview</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17212b;
+      --muted: #526170;
+      --paper: #f4f7fa;
+      --panel: #fff;
+      --line: #dce4ec;
+      --accent: #176b87;
+      --accent-soft: #e5f3f7;
+      --warn: #7b4c00;
+      --warn-soft: #fff3d6;
+      --ok: #17633c;
+      --ok-soft: #e6f5eb;
+      --shadow: 0 12px 32px rgb(23 33 43 / 7%);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.65 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    header {
+      padding: 64px max(24px, calc((100% - 1100px) / 2));
+      background: linear-gradient(125deg, #102d42, #176b87);
+      color: #fff;
+    }
+
+    header .eyebrow {
+      margin: 0 0 10px;
+      color: #bde8f1;
+      font-size: .8rem;
+      font-weight: 750;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 760px;
+      margin: 0;
+      font-size: clamp(2.2rem, 6vw, 4rem);
+      line-height: 1.08;
+      letter-spacing: -.04em;
+    }
+
+    header p:last-child {
+      max-width: 720px;
+      margin: 20px 0 0;
+      color: #e1f1f5;
+      font-size: 1.1rem;
+    }
+
+    main {
+      width: min(1100px, calc(100% - 40px));
+      margin: 32px auto 64px;
+    }
+
+    section, .summary-card {
+      margin: 20px 0;
+      padding: clamp(20px, 4vw, 34px);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    h2 {
+      margin: 0 0 16px;
+      font-size: clamp(1.35rem, 3vw, 1.8rem);
+      line-height: 1.2;
+      letter-spacing: -.025em;
+    }
+
+    h3 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+    }
+
+    p { margin: 10px 0; }
+    ul, ol { padding-left: 1.3rem; }
+    li { margin: 7px 0; }
+
+    .lede { color: var(--muted); font-size: 1.08rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fbfdff;
+    }
+
+    .card p:last-child { margin-bottom: 0; }
+    .tag {
+      display: inline-block;
+      margin-bottom: 10px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: .75rem;
+      font-weight: 750;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+
+    .status {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 20px;
+    }
+
+    .status div {
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .status strong { display: block; font-size: 1.05rem; }
+    .warning {
+      padding: 16px 18px;
+      border-left: 4px solid #d3921e;
+      border-radius: 8px;
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    code {
+      padding: .12em .35em;
+      border-radius: 5px;
+      background: #edf2f6;
+      color: #23384a;
+      font: .9em ui-monospace, SFMono-Regular, Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+
+    .flow {
+      counter-reset: step;
+      list-style: none;
+      padding: 0;
+    }
+
+    .flow li {
+      position: relative;
+      min-height: 44px;
+      margin: 0;
+      padding: 0 0 22px 54px;
+    }
+
+    .flow li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--accent);
+      color: white;
+      font-weight: 750;
+    }
+
+    .flow li:not(:last-child)::after {
+      position: absolute;
+      top: 40px;
+      bottom: 0;
+      left: 17px;
+      width: 2px;
+      background: var(--line);
+      content: "";
+    }
+
+    a { color: var(--accent); }
+    footer {
+      padding: 20px;
+      color: var(--muted);
+      text-align: center;
+      font-size: .9rem;
+    }
+
+    @media (max-width: 560px) {
+      header { padding-top: 44px; padding-bottom: 44px; }
+      main { width: min(100% - 24px, 1100px); margin-top: 16px; }
+      section, .summary-card { margin: 12px 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="eyebrow">Implementation overview</p>
+    <h1>DBackup</h1>
+    <p>A Rust command-line backup prototype that packages configured file targets, then sends their generated archives to SSH/rsync or Telegram.</p>
+  </header>
+
+  <main>
+    <div class="summary-card">
+      <h2>At a glance</h2>
+      <p class="lede">The core path from YAML configuration to archive creation and destination transfer exists. Focused unit tests now cover targets, destinations, service loading, and split output. Scheduling, PostgreSQL dumps, container controls, retention, and broader integration coverage are still not implemented.</p>
+      <div class="status">
+        <div><strong>Build</strong><span><code>cargo check</code> succeeds with warnings</span></div>
+        <div><strong>Tests</strong><span><code>cargo test</code> covers backup targets, destinations, service loading, and split output</span></div>
+        <div><strong>Startup</strong><span>Loads configuration and runs included services immediately</span></div>
+      </div>
+    </div>
+
+    <section>
+      <h2>What is implemented</h2>
+      <div class="grid">
+        <article class="card">
+          <span class="tag">Configuration</span>
+          <h3>YAML loading</h3>
+          <p>Reads <code>settings.yaml</code>, scans the configured directory for <code>.yaml</code>/<code>.yml</code> service files, and deserializes each as a list of backup services. Services have a name, targets, destinations, cron text, and an include flag.</p>
+        </article>
+        <article class="card">
+          <span class="tag">File target</span>
+          <h3>Tar + gzip archives</h3>
+          <p>Archives a file or directory into a <code>.tar.gz</code> in <code>temp_archive_path</code>. Compression level comes from settings, symlinks are not followed, and generated archive names use UUIDs.</p>
+        </article>
+        <article class="card">
+          <span class="tag">SSH destination</span>
+          <h3>rsync transfer</h3>
+          <p>Passes the generated paths to <code>rsync -avz</code>, using SSH with the configured port and a <code>user@host:directory</code> destination. It returns an error when spawning rsync fails or rsync exits unsuccessfully.</p>
+        </article>
+        <article class="card">
+          <span class="tag">Telegram destination</span>
+          <h3>Document upload</h3>
+          <p>Reads the bot token from the configured token file. Files at or below 50 MiB are uploaded directly. Larger inputs are packaged as tar.gz output through the part writer, then uploaded as Telegram documents.</p>
+        </article>
+        <article class="card">
+          <span class="tag">Parallel work</span>
+          <h3>Rayon workers</h3>
+          <p>Targets and deliveries run sequentially to make per-action cleanup and error reporting deterministic. The split writer streams output into numbered parts rather than holding an entire part in memory.</p>
+        </article>
+        <article class="card">
+          <span class="tag">Errors</span>
+          <h3>Typed error values</h3>
+          <p>Execution errors are written to <code>backup_report.log</code>, accumulated, and returned to the CLI after remaining targets and destinations have been attempted.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>Execution flow</h2>
+      <ol class="flow">
+        <li><strong>Start:</strong> <code>main</code> reads <code>settings.yaml</code>. If that fails, it prints an error and exits the function.</li>
+        <li><strong>Load services:</strong> <code>serialize_all</code> scans <code>config_path</code>, reads YAML files, and combines their service lists. A load or parse error prevents backup execution.</li>
+        <li><strong>Filter:</strong> <code>trigger_backups</code> skips services whose <code>include</code> flag is false. The <code>cron</code> value is not consulted.</li>
+        <li><strong>Archive targets:</strong> Targets are handled one at a time. A failed target is recorded and later targets continue; incomplete local archives are removed.</li>
+        <li><strong>Send to each configured destination:</strong> Each successful target archive is sent separately to each destination. A failure is reported and the next target/destination still runs. Telegram split parts are cleaned up afterward.</li>
+        <li><strong>Cleanup and exit:</strong> Generated archives are removed after destinations have been attempted. Failures are appended to <code>backup_report.log</code> in the working directory, then returned to <code>main</code> for a non-zero exit. Remote partial deliveries are reported but not deleted.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Performance and execution characteristics</h2>
+      <ul>
+        <li><strong>Target work:</strong> Targets run sequentially so failure cleanup and report ordering are deterministic. Disk throughput and CPU compression can become bottlenecks; no benchmark is configured.</li>
+        <li><strong>Compression:</strong> File targets use gzip at <code>compression_magnitude</code> (the sample is 6). Higher compression may cost more CPU. SSH rsync also enables its <code>-z</code> transfer compression.</li>
+        <li><strong>Telegram threshold and parts:</strong> A file larger than 50 MiB is passed to <code>split_archive</code>, which creates a tar.gz containing the input and writes it in numbered parts. This re-packages/compresses the input rather than cutting the existing archive into byte-for-byte chunks; the receiving side needs matching extraction/reassembly expectations.</li>
+        <li><strong>Telegram uploads:</strong> Files and split parts are processed sequentially; failures are collected while later parts continue. Remote API rate limits and system/network bandwidth are not controlled.</li>
+        <li><strong>Temporary storage:</strong> Created archives remain in the configured temporary archive directory; no successful-run cleanup or retention policy is applied. Telegram split output is placed beneath its <code>telegram</code> subdirectory.</li>
+      </ul>
+      <p>There are no measured throughput, memory, or completion-time figures in the repository. Any performance expectations should be benchmarked with representative source sizes, compression settings, disk, CPU, and destination network.</p>
+    </section>
+
+    <section>
+      <h2>What still needs implementation</h2>
+      <div class="warning"><strong>Important:</strong> PostgreSQL now fails explicitly rather than returning an empty success path. Failed remote sends may have partial remote side effects; they are recorded but are not automatically deleted.</div>
+      <ul>
+        <li><strong>Report startup failures:</strong> errors while loading settings or service YAML are also written to the report file, but cannot be continued because execution cannot be initialized safely.</li>
+        <li><strong>Implement PostgreSQL backups:</strong> produce a real database dump, validate its existence, and return its path; until then, fail explicitly instead of returning an empty success path.</li>
+        <li><strong>Implement scheduling:</strong> use or remove the currently unused <code>cron</code> field. At present, services run once as soon as the program starts.</li>
+        <li><strong>Honor container fields:</strong> <code>is_container</code>, <code>container_name</code>, and <code>stop_on_backup</code> are deserialized for targets but do not change target behavior.</li>
+        <li><strong>Clarify Telegram large-file format:</strong> define the intended format and restore procedure. Current handling repackages the input into tar.gz parts rather than splitting the original archive bytes.</li>
+        <li><strong>Protect generated data:</strong> replace the small time-derived naming suffix with collision-safe unique names; define cleanup/retention and prevent concurrent split jobs from overwriting one another.</li>
+        <li><strong>Complete SSH configuration:</strong> YAML examples have a <code>key_path</code>, but the SSH destination does not deserialize or use it. Add key support or remove the misleading setting, and validate destination configuration.</li>
+        <li><strong>Clarify paths and settings:</strong> <code>local_backups_path</code> is unused; relative paths resolve from the process working directory. Document or validate the path base, create required output directories, and correct the misspelled settings filename in read errors.</li>
+        <li><strong>Strengthen config validation:</strong> distinguish source-read, archive-write, and config errors, and reject unknown or invalid settings where appropriate.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Configuration and source map</h2>
+      <ul>
+        <li><code>settings.yaml</code> — config directory, temporary archive path, local backup path, compression level.</li>
+        <li><code>backups_configs/backup.yaml</code> — example service configuration with file target and SSH/Telegram destinations. The root <code>backup.yaml</code> is a separate single-service-shaped example and is not read by the configured service directory.</li>
+        <li><a href="src/main.rs"><code>src/main.rs</code></a> — startup and orchestration entry point.</li>
+        <li><a href="src/core/backup_service.rs"><code>src/core/backup_service.rs</code></a> — YAML service loading and target/destination orchestration.</li>
+        <li><a href="src/core/target.rs"><code>src/core/target.rs</code></a> — file/PostgreSQL targets, archive creation, and Telegram split archive generation.</li>
+        <li><a href="src/core/split_writer.rs"><code>src/core/split_writer.rs</code></a> — numbered, size-limited output writer; rejects a zero part size and removes matching stale numbered parts on initialization.</li>
+        <li><a href="src/core/destination.rs"><code>src/core/destination.rs</code></a> — SSH/rsync and Telegram delivery.</li>
+        <li><a href="src/core/settings.rs"><code>src/core/settings.rs</code></a> and <a href="src/core/error.rs"><code>src/core/error.rs</code></a> — global settings and shared errors.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Added fixes and test coverage</h2>
+      <p class="lede">The following fixes have been applied and documented in the source:</p>
+      <ul>
+        <li><strong>File target validation:</strong> The target now rejects missing source paths and creates the temporary archive directory before writing.</li>
+        <li><strong>Collision-safe archive names:</strong> Generated file archives use UUID-based names instead of a short time-derived suffix.</li>
+        <li><strong>PostgreSQL safety:</strong> The PostgreSQL target now returns an explicit unsupported error rather than an empty path that appears successful.</li>
+        <li><strong>Reliable Telegram failures:</strong> Missing input files, split failures, token-read failures, and document-upload failures are returned as <code>ConfigError</code> values instead of being printed and discarded.</li>
+        <li><strong>Backup result propagation:</strong> Target and destination failures stop orchestration and are returned to <code>main</code>, which now exits with a non-zero status.</li>
+        <li><strong>Settings diagnostics:</strong> The settings read error now correctly names <code>settings.yaml</code>, and the temporary archive directory is created during settings loading.</li>
+        <li><strong>Destination validation:</strong> Local destinations reject empty paths and empty file lists, and rsync execution is checked for failure statuses.</li>
+        <li><strong>Split writer coverage:</strong> Tests cover zero-size input, numbered parts, stale-part cleanup, and split boundary behavior.</li>
+        <li><strong>Target coverage:</strong> Tests cover successful file archival, missing sources, PostgreSQL's unsupported state, and split output.</li>
+        <li><strong>Destination and service coverage:</strong> Tests cover local-destination validation, Telegram token-read failures, YAML service loading, YAML parse failures, and excluded-service behavior.</li>
+        <li><strong>Continue-on-error execution:</strong> Each target and destination is attempted independently. Failures are appended to <code>backup_report.log</code>, incomplete local archive and split output is removed, and generated archives are cleaned after destinations are attempted.</li>
+        <li><strong>Rollback limit:</strong> Failed local rsync copies and temporary Telegram parts are cleaned up. SSH and Telegram remote side effects cannot be reliably reversed, so the report explicitly warns that delivery may be partial.</li>
+      </ul>
+    </section>
+  </main>
+  <footer>DBackup project overview · Generated from the current source and YAML configuration.</footer>
+</body>
+</html>

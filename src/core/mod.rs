@@ -1,6 +1,6 @@
-pub mod destination;
-pub mod target;
 pub mod backup_service;
-pub mod settings;
+pub mod destination;
 pub mod error;
+pub mod settings;
 pub mod split_writer;
+pub mod target;
